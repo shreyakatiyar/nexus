@@ -1,0 +1,57 @@
+import { spawn } from 'node:child_process';
+const edge = process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const proc = spawn(edge, ['--headless=new','--disable-gpu','--remote-debugging-port=9343','--user-data-dir='+(process.env.TEMP||'/tmp')+'/nx-prof11-'+Date.now(),'about:blank'],{stdio:'ignore'});
+await new Promise(r=>setTimeout(r,2500));
+const list = await (await fetch('http://localhost:9343/json')).json();
+const ws = new WebSocket(list.find(t=>t.type==='page').webSocketDebuggerUrl);
+await new Promise(r=>ws.onopen=r);
+let id=0; const pending=new Map(); const logs=[]; let reqs=[];
+ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.id&&pending.has(m.id)){pending.get(m.id)(m.result);pending.delete(m.id);}
+  else if(m.method==='Network.requestWillBeSent'&&m.params.request.url.includes('/api/v1/users')&&m.params.request.method==='GET') reqs.push(m.params.request.url);
+  else if(m.method==='Runtime.exceptionThrown') logs.push('EXC '+(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text));
+  else if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error') logs.push('console.error: '+m.params.args.map(a=>a.value??a.description).join(' ').slice(0,200));};
+const send=(method,params={})=>new Promise(r=>{const i=++id;pending.set(i,r);ws.send(JSON.stringify({id:i,method,params}));});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ev=async(expression)=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});return r.result?.value;};
+const waitFor=async(fn,ms=6000)=>{const t=Date.now();while(Date.now()-t<ms){try{const v=await ev(fn);if(v)return v;}catch{}await sleep(120);}return false;};
+const text=()=>ev('document.body.innerText');
+const go=async(p)=>{await send('Page.navigate',{url:'http://localhost:4173'+p});await waitFor(`!!document.querySelector('table tbody tr[data-index], ul[aria-label=Users] li, [role=alert], main h1')`,10000);await waitFor(`!document.querySelector('table[aria-busy=true], ul[aria-busy=true], .animate-pulse')`,8000); await sleep(400);};
+const clickBtn=(t,sel='button')=>ev(`(()=>{const b=[...document.querySelectorAll('${sel}')].find(b=>b.textContent.trim().startsWith(${JSON.stringify(t)}));if(!b)return false;b.click();return true})()`);
+const setVal=(sel,v,proto='HTMLInputElement')=>ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return false;Object.getOwnPropertyDescriptor(window.${proto}.prototype,'value').set.call(e,${JSON.stringify(v)});e.dispatchEvent(new Event(proto==='HTMLSelectElement'?'change':'input',{bubbles:true}));return true})()`.replace("proto==='HTMLSelectElement'",`'${proto}'==='HTMLSelectElement'`));
+const typeInto=async(sel,s)=>{await ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.focus();e.select&&e.select()})()`);for(const ch of s){await send('Input.insertText',{text:ch});await sleep(35);}};
+const rowsText=()=>ev(`[...document.querySelectorAll('table tbody tr[data-index]')].map(r=>r.innerText.replace(/\\s+/g,' ').trim())`);
+const firstName=()=>ev(`document.querySelector('table tbody tr[data-index] td:nth-child(2) a')?.textContent`);
+const loc=()=>ev('location.pathname+location.search');
+let pass=0,fail=0; const check=(n,ok,x='')=>{ok?pass++:fail++;console.log((ok?'PASS ':'FAIL ')+n+(ok?'':' -> '+x));};
+const login=async(email)=>{await go('/login');await ev(`localStorage.removeItem('nexus.tables')`);await ev(`fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'${email}',password:'Password123!'})}).then(r=>r.json()).then(j=>localStorage.setItem('nexus.refreshToken',j.data.refreshToken))`);};
+await send('Runtime.enable');await send('Page.enable');await send('Network.enable');
+const size=(w,h=1000)=>send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:w<700});
+await send('Network.setCacheDisabled',{cacheDisabled:true});
+await send('Network.emulateNetworkConditions',{offline:false,latency:150,downloadThroughput:1.6*1024*1024/8,uploadThroughput:750*1024/8});
+await send('Emulation.setCPUThrottlingRate',{rate:4});
+await size(1440);
+const files=[]; 
+ws.addEventListener('message',e=>{const m=JSON.parse(e.data); if(m.method==='Network.responseReceived'&&/\.(js|css)$/.test(m.params.response.url)) files.push({u:m.params.response.url.split('/').pop(),s:0,id:m.params.requestId}); if(m.method==='Network.loadingFinished'){const f=files.find(f=>f.id===m.params.requestId); if(f) f.s=m.params.encodedDataLength;}});
+const vitals=()=>ev(`(()=>{const p=performance.getEntriesByType('paint').find(e=>e.name==='first-contentful-paint');const nav=performance.getEntriesByType('navigation')[0];return JSON.stringify({fcp:Math.round(p?.startTime||0),dcl:Math.round(nav.domContentLoadedEventEnd),load:Math.round(nav.loadEventEnd)})})()`);
+const lcp=()=>ev(`new Promise(r=>{let v=0;new PerformanceObserver(l=>{for(const e of l.getEntries())v=e.startTime}).observe({type:'largest-contentful-paint',buffered:true});setTimeout(()=>r(Math.round(v)),300)})`);
+const kb=(n)=>Math.round(n/1024);
+const measure=async(label,path,wait)=>{files.length=0; await send('Page.navigate',{url:'http://localhost:4173'+path}); await waitFor(wait,30000); await sleep(1500);
+  const tot=files.reduce((a,f)=>a+f.s,0); const v=JSON.parse(await vitals()); console.log(`${label}: FCP ${v.fcp}ms  LCP ${await lcp()}ms  load ${v.load}ms  | ${files.length} files, ${kb(tot)} KB transferred (uncompressed)`); console.log('   '+files.filter(f=>f.s>20000).map(f=>f.u+' '+kb(f.s)+'K').join(', ')); };
+await send('Network.setCacheDisabled',{cacheDisabled:true});
+await measure('login (logged out, 4x CPU, fast-3G)','/login',`!!document.querySelector('form')`);
+// log in through the API, then measure authenticated first loads
+await send('Emulation.setCPUThrottlingRate',{rate:1}); await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+await ev(`fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'admin@nexus.dev',password:'Password123!'})}).then(r=>r.json()).then(j=>localStorage.setItem('nexus.refreshToken',j.data.refreshToken))`);
+await send('Emulation.setCPUThrottlingRate',{rate:4}); await send('Network.emulateNetworkConditions',{offline:false,latency:150,downloadThroughput:1.6*1024*1024/8,uploadThroughput:750*1024/8});
+await measure('dashboard (cold, with charts)','/',`!!document.querySelector('main h1') && !document.querySelector('.animate-pulse')`);
+await ev(`localStorage.setItem('nexus.refreshToken','x')`);
+console.log('(refresh tokens rotate, so the next cold loads re-login)');
+for (const [l,p,w] of [['users (cold)','/users',`!!document.querySelector('table tbody tr[data-index]')`],['settings (cold)','/settings',`!!document.querySelector('form')`]]) {
+  await send('Emulation.setCPUThrottlingRate',{rate:1}); await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  await send('Page.navigate',{url:'http://localhost:4173/login'}); await sleep(800);
+  await ev(`fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'admin@nexus.dev',password:'Password123!'})}).then(r=>r.json()).then(j=>localStorage.setItem('nexus.refreshToken',j.data.refreshToken))`);
+  await send('Emulation.setCPUThrottlingRate',{rate:4}); await send('Network.emulateNetworkConditions',{offline:false,latency:150,downloadThroughput:1.6*1024*1024/8,uploadThroughput:750*1024/8});
+  await measure(l,p,w);
+}
+proc.kill(); process.exit(0);

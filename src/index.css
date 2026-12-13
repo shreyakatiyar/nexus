@@ -1,0 +1,116 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Components use semantic utilities (bg-surface, text-muted, ...)
+   so light/dark share one set of classes. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-muted: #f1f3f6;
+  --border: #e3e6eb;
+  --fg: #12151c;
+  --muted: #5b6475;
+  --brand: #4f46e5;
+  --brand-hover: #4338ca;
+  --brand-soft: #eef0ff;
+  --brand-fg: #ffffff;
+  --success: #15803d;
+  --success-soft: #e8f6ee;
+  --warning: #b45309;
+  --warning-soft: #fdf3e1;
+  --danger: #dc2626;
+  --danger-soft: #fdecec;
+  --info: #0369a1;
+  --info-soft: #e6f2fa;
+  /* Categorical chart slots (validated set: blue, orange, aqua). Assigned by entity, never cycled. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-pop: 0 10px 30px rgb(16 24 40 / 0.14);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0c0e13;
+  --surface: #14171e;
+  --surface-muted: #1b1f28;
+  --border: #272c37;
+  --fg: #eceef3;
+  --muted: #98a1b2;
+  --brand: #818cf8;
+  --brand-hover: #98a1fb;
+  --brand-soft: #1e2140;
+  --brand-fg: #0c0e13;
+  --success: #4ade80;
+  --success-soft: #12261b;
+  --warning: #fbbf24;
+  --warning-soft: #2a2110;
+  --danger: #f87171;
+  --danger-soft: #2d1515;
+  --info: #38bdf8;
+  --info-soft: #10212d;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --shadow-card: 0 0 0 transparent;
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-fg: var(--brand-fg);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-bg text-fg font-sans antialiased;
+    overflow-x: hidden;
+  }
+  * { border-color: var(--border); }
+  button, [role='button'] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+}
+
+@layer utilities {
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .pt-safe { padding-top: env(safe-area-inset-top); }
+}
+
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes slide-up { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+@keyframes slide-in-right { from { transform: translateX(100%) } to { transform: none } }
+@keyframes slide-in-left { from { transform: translateX(-100%) } to { transform: none } }
+@keyframes shimmer { 100% { transform: translateX(100%) } }
+
+.anim-fade { animation: fade-in 0.15s ease-out; }
+.anim-slide-up { animation: slide-up 0.18s ease-out; }
+.anim-drawer-right { animation: slide-in-right 0.22s ease-out; }
+.anim-drawer-left { animation: slide-in-left 0.22s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
